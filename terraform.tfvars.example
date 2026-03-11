@@ -1,11 +1,11 @@
-tenancy_ocid     = "ocid1.tenancy.oc1..example"
-user_ocid        = "ocid1.user.oc1..example"
+tenancy_ocid     = "ocid1.tenancy.oc1..example" # https://cloud.oracle.com/tenancy
+user_ocid        = "ocid1.user.oc1..example" # https://cloud.oracle.com/identity/domains/my-profile/details
 fingerprint      = "aa:bb:cc:dd:ee:ff:11:22:33:44:55:66:77:88:99:00"
 private_key_path = "~/.oci/oci_api_key.pem"
 
-region           = "us-ashburn-1"
+region           = "us-ashburn-1" # https://cloud.oracle.com/regions
 home_region      = "us-ashburn-1"
-compartment_ocid = "ocid1.compartment.oc1..example"
+compartment_ocid = "ocid1.compartment.oc1..example" # https://cloud.oracle.com/identity/compartments 
 
 cluster_name    = "oke-ca-gpu-demo"
 ssh_public_key  = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC..."

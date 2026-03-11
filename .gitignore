@@ -2,3 +2,4 @@ technology-engineering
 terraform-provider-oci
 .DS_Store
 .terraform/
+terraform.tfvars
