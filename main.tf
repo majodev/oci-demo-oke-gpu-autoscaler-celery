@@ -31,26 +31,32 @@ locals {
 
   source_image_ids = [
     for source in data.oci_containerengine_node_pool_option.node_pool_options.sources : source.image_id
-    if length(regexall("Oracle-Linux", source.source_name)) > 0
+    if length(regexall("^Oracle-Linux-8", source.source_name)) > 0
   ]
 
-  system_shape_image_ids = [
-    for image in data.oci_core_images.system_shape_images.images : image.id
-    if length(regexall("Oracle-Linux", image.display_name)) > 0
+  system_candidate_images = [
+    for image in data.oci_core_images.system_shape_images.images : image
+    if length(regexall("^Oracle-Linux-8", image.display_name)) > 0
+    && contains(local.source_image_ids, image.id)
   ]
 
-  gpu_shape_image_ids = [
-    for image in data.oci_core_images.gpu_shape_images.images : image.id
-    if length(regexall("Oracle-Linux", image.display_name)) > 0
+  gpu_candidate_images = [
+    for image in data.oci_core_images.gpu_shape_images.images : image
+    if length(regexall("^Oracle-Linux-8", image.display_name)) > 0
+    && contains(local.source_image_ids, image.id)
   ]
 
-  system_pool_image_id = sort(
-    tolist(setintersection(toset(local.source_image_ids), toset(local.system_shape_image_ids)))
-  )[0]
+  # RFC3339 timestamps are lexicographically sortable, so this picks newest OL8 image.
+  system_pool_image_id = split(
+    "|",
+    reverse(sort([for image in local.system_candidate_images : "${image.time_created}|${image.id}"]))[0]
+  )[1]
 
-  gpu_pool_image_id = sort(
-    tolist(setintersection(toset(local.source_image_ids), toset(local.gpu_shape_image_ids)))
-  )[0]
+  # RFC3339 timestamps are lexicographically sortable, so this picks newest OL8 image.
+  gpu_pool_image_id = split(
+    "|",
+    reverse(sort([for image in local.gpu_candidate_images : "${image.time_created}|${image.id}"]))[0]
+  )[1]
 
   gpu_pool_user_data = base64encode(<<-EOT
     #!/bin/bash

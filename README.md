@@ -16,6 +16,8 @@ Cluster Autoscaler is configured as the **OKE add-on** (not standalone), with:
 - `scaleDownDelayAfterAdd=3m`
 - `scaleDownUnneededTime=3m`
 
+Worker node images are selected automatically as the **latest Oracle Linux 8** images compatible with each node shape.
+
 ## Files
 - `providers.tf`: provider setup and home-region alias
 - `variables.tf`: inputs and defaults
