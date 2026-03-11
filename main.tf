@@ -62,7 +62,7 @@ locals {
     #!/bin/bash
     set -euxo pipefail
     curl --fail -H "Authorization: Bearer Oracle" -L0 http://169.254.169.254/opc/v2/instance/metadata/oke_init_script | base64 --decode > /var/run/oke-init.sh
-    bash -x /var/run/oke-init.sh --kubelet-extra-args "--node-labels=workload=gpu --register-with-taints=nvidia.com/gpu-only=true:NoSchedule"
+    bash /var/run/oke-init.sh --kubelet-extra-args "--register-with-taints=nvidia.com/gpu-only=true:NoSchedule"
     touch /var/log/oke.done
   EOT
   )
@@ -145,6 +145,171 @@ resource "oci_core_subnet" "nodes" {
   prohibit_public_ip_on_vnic = false
 }
 
+resource "oci_core_network_security_group" "cp" {
+  compartment_id = var.compartment_ocid
+  vcn_id         = oci_core_vcn.demo.id
+  display_name   = "${var.cluster_name}-cp-nsg"
+}
+
+resource "oci_core_network_security_group" "workers" {
+  compartment_id = var.compartment_ocid
+  vcn_id         = oci_core_vcn.demo.id
+  display_name   = "${var.cluster_name}-workers-nsg"
+}
+
+resource "oci_core_network_security_group_security_rule" "cp_ingress_bootstrap_12250" {
+  network_security_group_id = oci_core_network_security_group.cp.id
+  direction                 = "INGRESS"
+  protocol                  = "6"
+  source_type               = "NETWORK_SECURITY_GROUP"
+  source                    = oci_core_network_security_group.workers.id
+  description               = "Workers to control plane bootstrap (12250)"
+  tcp_options {
+    destination_port_range {
+      min = 12250
+      max = 12250
+    }
+  }
+}
+
+resource "oci_core_network_security_group_security_rule" "cp_ingress_api_6443_workers" {
+  network_security_group_id = oci_core_network_security_group.cp.id
+  direction                 = "INGRESS"
+  protocol                  = "6"
+  source_type               = "NETWORK_SECURITY_GROUP"
+  source                    = oci_core_network_security_group.workers.id
+  description               = "Workers to Kubernetes API (6443)"
+  tcp_options {
+    destination_port_range {
+      min = 6443
+      max = 6443
+    }
+  }
+}
+
+resource "oci_core_network_security_group_security_rule" "cp_ingress_api_6443_client" {
+  network_security_group_id = oci_core_network_security_group.cp.id
+  direction                 = "INGRESS"
+  protocol                  = "6"
+  source_type               = "CIDR_BLOCK"
+  source                    = var.k8s_api_allowed_cidr
+  description               = "Client access to public Kubernetes API (6443)"
+  tcp_options {
+    destination_port_range {
+      min = 6443
+      max = 6443
+    }
+  }
+}
+
+resource "oci_core_network_security_group_security_rule" "cp_egress_workers_10250" {
+  network_security_group_id = oci_core_network_security_group.cp.id
+  direction                 = "EGRESS"
+  protocol                  = "6"
+  destination_type          = "NETWORK_SECURITY_GROUP"
+  destination               = oci_core_network_security_group.workers.id
+  description               = "Control plane to kubelet metrics/health (10250)"
+  tcp_options {
+    destination_port_range {
+      min = 10250
+      max = 10250
+    }
+  }
+}
+
+resource "oci_core_network_security_group_security_rule" "cp_egress_workers_12250" {
+  network_security_group_id = oci_core_network_security_group.cp.id
+  direction                 = "EGRESS"
+  protocol                  = "6"
+  destination_type          = "NETWORK_SECURITY_GROUP"
+  destination               = oci_core_network_security_group.workers.id
+  description               = "Control plane to worker bootstrap channel (12250)"
+  tcp_options {
+    destination_port_range {
+      min = 12250
+      max = 12250
+    }
+  }
+}
+
+resource "oci_core_network_security_group_security_rule" "workers_ingress_from_workers" {
+  network_security_group_id = oci_core_network_security_group.workers.id
+  direction                 = "INGRESS"
+  protocol                  = "all"
+  source_type               = "NETWORK_SECURITY_GROUP"
+  source                    = oci_core_network_security_group.workers.id
+  description               = "Allow worker-to-worker traffic"
+}
+
+resource "oci_core_network_security_group_security_rule" "workers_ingress_cp_10250" {
+  network_security_group_id = oci_core_network_security_group.workers.id
+  direction                 = "INGRESS"
+  protocol                  = "6"
+  source_type               = "NETWORK_SECURITY_GROUP"
+  source                    = oci_core_network_security_group.cp.id
+  description               = "Control plane to kubelet (10250)"
+  tcp_options {
+    destination_port_range {
+      min = 10250
+      max = 10250
+    }
+  }
+}
+
+resource "oci_core_network_security_group_security_rule" "workers_ingress_cp_12250" {
+  network_security_group_id = oci_core_network_security_group.workers.id
+  direction                 = "INGRESS"
+  protocol                  = "6"
+  source_type               = "NETWORK_SECURITY_GROUP"
+  source                    = oci_core_network_security_group.cp.id
+  description               = "Control plane to node bootstrap (12250)"
+  tcp_options {
+    destination_port_range {
+      min = 12250
+      max = 12250
+    }
+  }
+}
+
+resource "oci_core_network_security_group_security_rule" "workers_egress_cp_12250" {
+  network_security_group_id = oci_core_network_security_group.workers.id
+  direction                 = "EGRESS"
+  protocol                  = "6"
+  destination_type          = "NETWORK_SECURITY_GROUP"
+  destination               = oci_core_network_security_group.cp.id
+  description               = "Workers to control plane bootstrap (12250)"
+  tcp_options {
+    destination_port_range {
+      min = 12250
+      max = 12250
+    }
+  }
+}
+
+resource "oci_core_network_security_group_security_rule" "workers_egress_cp_6443" {
+  network_security_group_id = oci_core_network_security_group.workers.id
+  direction                 = "EGRESS"
+  protocol                  = "6"
+  destination_type          = "NETWORK_SECURITY_GROUP"
+  destination               = oci_core_network_security_group.cp.id
+  description               = "Workers to Kubernetes API (6443)"
+  tcp_options {
+    destination_port_range {
+      min = 6443
+      max = 6443
+    }
+  }
+}
+
+resource "oci_core_network_security_group_security_rule" "workers_egress_internet" {
+  network_security_group_id = oci_core_network_security_group.workers.id
+  direction                 = "EGRESS"
+  protocol                  = "all"
+  destination_type          = "CIDR_BLOCK"
+  destination               = "0.0.0.0/0"
+  description               = "Workers outbound internet"
+}
+
 resource "oci_containerengine_cluster" "oke" {
   compartment_id     = var.compartment_ocid
   name               = var.cluster_name
@@ -155,6 +320,7 @@ resource "oci_containerengine_cluster" "oke" {
   endpoint_config {
     subnet_id            = oci_core_subnet.endpoint.id
     is_public_ip_enabled = true
+    nsg_ids              = [oci_core_network_security_group.cp.id]
   }
 
   options {
@@ -179,6 +345,7 @@ resource "oci_containerengine_node_pool" "system" {
       availability_domain = local.ad_name
       subnet_id           = oci_core_subnet.nodes.id
     }
+    nsg_ids = [oci_core_network_security_group.workers.id]
 
     size = 1
   }
@@ -224,6 +391,7 @@ resource "oci_containerengine_node_pool" "gpu" {
       availability_domain = local.ad_name
       subnet_id           = oci_core_subnet.nodes.id
     }
+    nsg_ids = [oci_core_network_security_group.workers.id]
 
     size = var.gpu_pool_min_size
   }

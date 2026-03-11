@@ -59,8 +59,9 @@ After the pod terminates, the GPU node is eligible for removal after roughly `3m
 
 ## GPU taint setup (auto)
 The GPU pool is auto-tainted at node bootstrap using custom cloud-init that re-runs `oke_init.sh` with:
-- `--node-labels=workload=gpu`
 - `--register-with-taints=nvidia.com/gpu-only=true:NoSchedule`
+
+The `workload=gpu` label is set by OKE node pool `initial_node_labels` in Terraform.
 
 So every newly scaled GPU node starts with the taint already applied.  
 The included demo pod has the matching toleration:
@@ -72,4 +73,5 @@ The included demo pod has the matching toleration:
 - `gpu_node_shape` defaults to `VM.GPU.A10.1`.
 - For IAM policy creation, set `home_region` to your tenancy home region.
 - The stack assumes public worker subnets for demo simplicity.
+- Dedicated control-plane and worker NSGs are configured, including bootstrap/API ports (12250/6443). Restrict `k8s_api_allowed_cidr` from `0.0.0.0/0` to your client CIDR for safer access.
 - If scale-down feels too aggressive for your jobs, increase `autoscaler_scale_down_delay_after_add` and `autoscaler_scale_down_unneeded_time`.

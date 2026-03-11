@@ -80,6 +80,12 @@ variable "node_subnet_cidr" {
   default     = "10.42.2.0/24"
 }
 
+variable "k8s_api_allowed_cidr" {
+  description = "CIDR allowed to access the public Kubernetes API endpoint"
+  type        = string
+  default     = "0.0.0.0/0"
+}
+
 variable "system_node_shape" {
   description = "Shape for the non-autoscaled system node pool"
   type        = string
