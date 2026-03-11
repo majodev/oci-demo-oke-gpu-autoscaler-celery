@@ -17,7 +17,7 @@ spec:
       effect: "NoSchedule"
   containers:
     - name: gpu-check
-      image: nvidia/cuda:12.4.1-base-ubuntu22.04
+      image: docker.io/nvidia/cuda@sha256:8767a245ed2c481eb245d8f6c625accc3788e1fb8612403d6b4cd4645a4f09c7
       imagePullPolicy: IfNotPresent
       command: ["/bin/bash", "-lc"]
       args:

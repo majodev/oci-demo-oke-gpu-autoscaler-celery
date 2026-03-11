@@ -39,6 +39,7 @@ After apply, use the output `kubeconfig_command` to fetch kubeconfig.
 
 ## Demo trigger (GPU pod)
 An example manifest is included at `k8s/gpu-driver-check-pod.yaml`.
+The CUDA test image is pinned by digest (amd64) and uses a fully-qualified name (`docker.io/...`) to avoid short-name ambiguity on hardened runtimes.
 
 ```bash
 kubectl apply -f k8s/gpu-driver-check-pod.yaml
