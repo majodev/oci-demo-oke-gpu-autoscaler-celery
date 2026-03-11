@@ -1,0 +1,20 @@
+tenancy_ocid     = "ocid1.tenancy.oc1..example"
+user_ocid        = "ocid1.user.oc1..example"
+fingerprint      = "aa:bb:cc:dd:ee:ff:11:22:33:44:55:66:77:88:99:00"
+private_key_path = "~/.oci/oci_api_key.pem"
+
+region           = "us-ashburn-1"
+home_region      = "us-ashburn-1"
+compartment_ocid = "ocid1.compartment.oc1..example"
+
+cluster_name    = "oke-ca-gpu-demo"
+ssh_public_key  = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC..."
+
+# Optional overrides
+# kubernetes_version = "v1.34.1"
+# gpu_node_shape     = "VM.GPU.A10.1"
+# gpu_pool_max_size  = 1
+# autoscaler_replicas                  = 2
+# autoscaler_max_node_provision_time   = "25m"
+# autoscaler_scale_down_delay_after_add = "3m"
+# autoscaler_scale_down_unneeded_time   = "3m"

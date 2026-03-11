@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: gpu-driver-check
+  namespace: default
+  labels:
+    app: gpu-driver-check
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 600
+  nodeSelector:
+    workload: gpu
+  tolerations:
+    - key: "nvidia.com/gpu-only"
+      operator: "Equal"
+      value: "true"
+      effect: "NoSchedule"
+  containers:
+    - name: gpu-check
+      image: nvidia/cuda:12.4.1-base-ubuntu22.04
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/bash", "-lc"]
+      args:
+        - |
+          set -euxo pipefail
+          echo "GPU node allocated. Printing NVIDIA driver/GPU details:"
+          nvidia-smi
+          nvidia-smi --query-gpu=driver_version,gpu_name,uuid --format=csv,noheader
+          echo "NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES:-unset}"
+          echo "Holding pod for inspection..."
+          sleep 600
+      resources:
+        requests:
+          cpu: "500m"
+          memory: "1Gi"
+          nvidia.com/gpu: "1"
+        limits:
+          cpu: "500m"
+          memory: "1Gi"
+          nvidia.com/gpu: "1"
