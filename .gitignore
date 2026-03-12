@@ -1,6 +1,7 @@
 technology-engineering
 terraform-provider-oci
 celery
+uv
 
 .DS_Store
 .terraform/

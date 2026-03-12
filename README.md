@@ -1,78 +1,90 @@
-# OKE Cluster Autoscaler GPU Demo (Terraform)
+# OKE On-Demand GPU with Celery + Cluster Autoscaler
 
-This Terraform stack provisions:
-- An **Enhanced OKE** cluster
-- A minimal **system** node pool (1 node) to host autoscaler system pods
-- A second node pool on **VM.GPU.A10.1** initialized at **0 nodes**
-- The OKE **ClusterAutoscaler** add-on configured to discover tagged node pools
-- IAM workload-identity policy for the `kube-system/cluster-autoscaler` service account
+This repository demonstrates an end-to-end pattern for **on-demand GPU execution** on OKE:
 
-The GPU node pool is tagged with `cluster_autoscaler=enabled` and autoscaler bounds (`minSize`, `maxSize`).
+- Celery runs locally and submits Kubernetes jobs.
+- Jobs request GPU (`nvidia.com/gpu: 1`) and target a tainted/labeled GPU node pool.
+- OKE Cluster Autoscaler (add-on mode) scales the GPU node pool from **0 -> 1** when work arrives.
+- After jobs finish and nodes stay unneeded, autoscaler scales GPU nodes back to **0**.
 
-Cluster Autoscaler is configured as the **OKE add-on** (not standalone), with:
-- `authType=workload`
-- `numOfReplicas=2`
-- `maxNodeProvisionTime=25m`
-- `scaleDownDelayAfterAdd=3m`
-- `scaleDownUnneededTime=3m`
+## Goal
 
-Worker node images are selected automatically as the **latest Oracle Linux 8** images compatible with each node shape.
+Run bursty GPU workloads without keeping expensive GPU nodes online all the time.
 
-## Files
-- `providers.tf`: provider setup and home-region alias
-- `variables.tf`: inputs and defaults
-- `main.tf`: network, cluster, node pools, add-on, IAM policy
-- `outputs.tf`: key output values
-- `terraform.tfvars.example`: example values
+## High-level Architecture
 
-## Usage
+1. **OKE Enhanced Cluster** with 2 node pools:
+- `system` pool (fixed size 1): hosts critical add-ons, including Cluster Autoscaler.
+- `gpu` pool (`VM.GPU.A10.1`, min 0, max 1): used only for GPU jobs.
+
+2. **Cluster Autoscaler add-on** (not standalone):
+- Auth: workload identity (`kube-system/cluster-autoscaler`).
+- Auto-discovery: node pools tagged `cluster_autoscaler=enabled`.
+- Tuned for fast teardown:
+  - `scaleDownDelayAfterAdd=3m`
+  - `scaleDownUnneededTime=3m`
+
+3. **Celery local app** (`app/`):
+- Sends Kubernetes `Job` objects to the cluster.
+- Job requests one GPU and runs `nvidia-smi` to prove GPU access.
+
+## What gets provisioned by Terraform
+
+- VCN, subnets, route table, internet gateway.
+- Dedicated control-plane and worker NSGs (includes bootstrap/API traffic like 12250/6443/10250).
+- OKE cluster (`ENHANCED_CLUSTER`) with public API endpoint.
+- System node pool (1 node, OL8 image).
+- GPU node pool (OL8 image, starts at 0).
+- Cluster Autoscaler add-on configuration.
+- IAM policy for workload identity access to node pool/compute/network actions.
+
+Main infra files:
+- `providers.tf`
+- `variables.tf`
+- `main.tf`
+- `outputs.tf`
+- `terraform.tfvars.example`
+
+## Flow during a GPU task
+
+1. Celery enqueues a task.
+2. Celery task creates a Kubernetes Job with GPU request.
+3. Job is initially `Pending` (no GPU node yet).
+4. Autoscaler detects unschedulable pod and scales GPU pool up.
+5. Job starts on new GPU node and prints NVIDIA driver/GPU info.
+6. Job finishes.
+7. Autoscaler scales GPU node pool down after unneeded timers.
+
+## Deploy infra
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
-# edit terraform.tfvars
+# edit values
 terraform init
 terraform plan
 terraform apply
 ```
 
-After apply, use the output `kubeconfig_command` to fetch kubeconfig.
+Then fetch kubeconfig via `kubeconfig_command` output.
 
-## Demo trigger (GPU pod)
-An example manifest is included at `k8s/gpu-driver-check-pod.yaml`.
-The CUDA test image is pinned by digest (amd64) and uses a fully-qualified name (`docker.io/...`) to avoid short-name ambiguity on hardened runtimes.
+## Celery demo app
 
-```bash
-kubectl apply -f k8s/gpu-driver-check-pod.yaml
-kubectl get pod gpu-driver-check -w
-kubectl logs gpu-driver-check
-```
+Use the local app in `app/`:
+- setup/run instructions: `app/README.md`
+- runs Celery locally with Redis
+- submits GPU Kubernetes Jobs via Python Kubernetes client
 
-What you should see:
-- The pod starts as `Pending` first (no GPU nodes yet).
-- Cluster Autoscaler scales the GPU node pool from 0 to 1.
-- Pod logs include `nvidia-smi` output (driver version, GPU model, UUID).
-- Pod runtime is capped at 10 minutes (`activeDeadlineSeconds: 600`).
+## Optional direct Kubernetes test
 
-The manifest requests exactly one GPU (`nvidia.com/gpu: 1`), which gives exclusive allocation of one GPU device to the container.
-Scheduling is based on both `nodeSelector` and resource requests: the autoscaler reacts to an unschedulable pod, and only the GPU pool can satisfy `workload=gpu` plus `nvidia.com/gpu: 1`.
+A direct pod test is also included:
+- `k8s/gpu-driver-check-pod.yaml`
 
-After the pod terminates, the GPU node is eligible for removal after roughly `3m + 3m` (delay-after-add + unneeded-time), plus normal autoscaler reconciliation/deletion time.
+Useful for validating autoscaler behavior without Celery.
 
-## GPU taint setup (auto)
-The GPU pool is auto-tainted at node bootstrap using custom cloud-init that re-runs `oke_init.sh` with:
-- `--register-with-taints=nvidia.com/gpu-only=true:NoSchedule`
+## Important caveats
 
-The `workload=gpu` label is set by OKE node pool `initial_node_labels` in Terraform.
-
-So every newly scaled GPU node starts with the taint already applied.  
-The included demo pod has the matching toleration:
-- `key: nvidia.com/gpu-only`
-- `value: "true"`
-- `effect: NoSchedule`
-
-## Notes
-- `gpu_node_shape` defaults to `VM.GPU.A10.1`.
-- For IAM policy creation, set `home_region` to your tenancy home region.
-- The stack assumes public worker subnets for demo simplicity.
-- Dedicated control-plane and worker NSGs are configured, including bootstrap/API ports (12250/6443). Restrict `k8s_api_allowed_cidr` from `0.0.0.0/0` to your client CIDR for safer access.
-- If scale-down feels too aggressive for your jobs, increase `autoscaler_scale_down_delay_after_add` and `autoscaler_scale_down_unneeded_time`.
+- Ensure regional quota/capacity for `VM.GPU.A10.1`.
+- Ensure NVIDIA device plugin/driver path is available on GPU nodes.
+- Keep at least one non-autoscaled system node pool (required).
+- If teardown is too aggressive, increase autoscaler scale-down timers.
+- Restrict `k8s_api_allowed_cidr` for safer API endpoint exposure.
