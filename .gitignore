@@ -1,7 +1,6 @@
 technology-engineering
 terraform-provider-oci
-celery
-uv
+research
 
 .DS_Store
 .terraform/
